@@ -1,0 +1,20 @@
+# secrets and local state — never commit these
+.env
+backend/.env
+backend/.orbit-secret
+backend/orbit.db
+backend/orbit.db-shm
+backend/orbit.db-wal
+.data/
+
+# python
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# node (the legacy server)
+node_modules/
+
+# OS noise
+.DS_Store

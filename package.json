@@ -1,0 +1,15 @@
+{
+  "name": "orbit-portfolio",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Swanith Pidugu — 3D portfolio with a resume-grounded chat bot and a Telegram-operated visit tracker.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs",
+    "doctor": "node server/doctor.mjs"
+  }
+}

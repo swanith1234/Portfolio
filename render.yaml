@@ -1,0 +1,66 @@
+# Render blueprint. Point Render at this repository and it creates the service.
+# The static frontend is NOT served here — that is Vercel's job (see vercel.json).
+services:
+  - type: web
+    name: orbit-api
+    runtime: python
+    rootDir: backend
+    # Closest Render region to India and to Supabase ap-southeast-1 (Singapore).
+    # Pick the Supabase project in the same region: round trips dominate every
+    # request, and a distant database costs ~200 ms per SQL statement.
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    # One worker on purpose: the rate limiters and the optional Telegram
+    # poller are per-process. Scale up only after moving rate limiting out of memory.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+      - key: ENV
+        value: production
+      # The public site (Vercel). Campaign links are built from this.
+      - key: PUBLIC_URL
+        sync: false
+      # This service's own URL. Registers the Telegram webhook at boot.
+      - key: API_BASE_URL
+        sync: false
+      # The Vercel domain, exactly, e.g. https://swanith.vercel.app
+      - key: ALLOWED_ORIGINS
+        sync: false
+      # Supabase connection string. Blank falls back to SQLite, which Render
+      # wipes on every deploy — always set this in production.
+      - key: DATABASE_URL
+        sync: false
+      - key: VISIT_SECRET
+        generateValue: true
+      - key: ADMIN_API_KEY
+        generateValue: true
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_OWNER_ID
+        sync: false
+      - key: TELEGRAM_MODE
+        value: webhook
+      # Optional: defaults to API_BASE_URL + /api/telegram/webhook
+      - key: TELEGRAM_WEBHOOK_URL
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      - key: OPENROUTER_API_KEY
+        sync: false
+      # Free models only: this key has a $0 limit, so any paid model ID 403s.
+      # The chain is ordered fastest-and-proven first; see app/llm.py.
+      - key: OPENROUTER_MODEL
+        value: nvidia/nemotron-3-ultra-550b-a55b:free
+      - key: OPENROUTER_MODELS
+        value: nvidia/nemotron-3.5-super-vl:free,~recursive/flint-latest:free,google/gemma-4-31b-it:free
+      - key: OPENROUTER_TIMEOUT_MS
+        value: "12000"
+      - key: OPENROUTER_BUDGET_MS
+        value: "30000"
+      - key: CHAT_MAX_EXCHANGES
+        value: "10"
+      - key: OWNER_TZ
+        value: Asia/Kolkata
