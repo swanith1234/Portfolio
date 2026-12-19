@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://REPLACE-WITH-YOUR-RENDER-SERVICE.onrender.com/api/$1"
+      "destination": "https://portfolio-cmjl.onrender.com/api/$1"
     },
     { "source": "/visit/(.*)", "destination": "/index.html" }
   ],
