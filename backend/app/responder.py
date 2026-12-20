@@ -45,7 +45,7 @@ def forward_to_telegram(
     source: dict,
     exchange: int,
     over_limit: bool,
-    turn_id: int,
+    turn_id: int | None = None,
 ) -> None:
     """Every visitor message reaches Telegram, with or without an AI answer."""
     settings = get_settings()
@@ -61,18 +61,20 @@ def forward_to_telegram(
         over_limit=over_limit,
     )
 
-    keyboard = {
-        "inline_keyboard": [
-            [
-                {"text": "I'll answer", "callback_data": f"t:hold:{turn_id}"},
-                {"text": "Let AI answer", "callback_data": f"t:ai:{turn_id}"},
+    keyboard = None
+    if turn_id:
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": "I'll answer", "callback_data": f"t:hold:{turn_id}"},
+                    {"text": "Let AI answer", "callback_data": f"t:ai:{turn_id}"},
+                ]
             ]
-        ]
-    }
+        }
 
     for owner in settings.telegram_owner_ids:
         message_id = telegram.send_message(owner, body, keyboard)
-        if message_id:
+        if message_id and turn_id:
             repo.link_message(
                 chat_id=owner,
                 message_id=message_id,

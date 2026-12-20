@@ -79,7 +79,16 @@ async def lifespan(_app: FastAPI):
         log.info("telegram off — commands and notifications are disabled")
 
     log.info("store: %s", "postgres" if settings.supabase_on else "sqlite")
-    log.info("openrouter: %s", "on" if settings.openrouter_on else "off (knowledge base answers)")
+    providers = [
+        p
+        for p, on in (
+            ("gemini", settings.gemini_on),
+            ("groq", settings.groq_on),
+            ("openrouter", settings.openrouter_on),
+        )
+        if on
+    ]
+    log.info("llm: %s", "+".join(providers) if providers else "off (knowledge base answers)")
     for warning in warnings():
         log.warning("%s", warning)
 
@@ -133,7 +142,10 @@ def health() -> dict:
         "uptime": int(time.time() - STARTED_AT),
         "store": "postgres" if settings.supabase_on else "sqlite",
         "telegram": settings.telegram_on,
+        "gemini": settings.gemini_on,
+        "groq": settings.groq_on,
         "openrouter": settings.openrouter_on,
+        "llm": settings.llm_on,
         "ai": repo.get_setting("ai_global", "on") or "on",
         "warnings": warnings(),
     }

@@ -48,19 +48,30 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_MODELS
+        value: gemini-3.1-flash-lite
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: GROQ_MODELS
+        value: openai/gpt-oss-120b,openai/gpt-oss-20b
       - key: OPENROUTER_API_KEY
         sync: false
-      # Free models only: this key has a $0 limit, so any paid model ID 403s.
-      # The chain is ordered fastest-and-proven first; see app/llm.py.
+      # Fallback free models if Groq is unavailable.
       - key: OPENROUTER_MODEL
-        value: nvidia/nemotron-3-ultra-550b-a55b:free
+        value: nvidia/nemotron-3.5-super-vl:free
       - key: OPENROUTER_MODELS
-        value: nvidia/nemotron-3.5-super-vl:free,~recursive/flint-latest:free,google/gemma-4-31b-it:free
+        value: ~recursive/flint-latest:free,google/gemma-4-31b-it:free
       - key: OPENROUTER_TIMEOUT_MS
         value: "12000"
       - key: OPENROUTER_BUDGET_MS
         value: "30000"
       - key: CHAT_MAX_EXCHANGES
-        value: "10"
+        value: "5"
       - key: OWNER_TZ
         value: Asia/Kolkata

@@ -169,7 +169,7 @@ def extract_identity(
         return {}
 
     settings = get_settings()
-    if not settings.openrouter_on:
+    if not settings.llm_on:
         target = NAME if not name else ORGANIZATION
         value = _fallback(target, reply)
         return {target.name: value} if value else {}

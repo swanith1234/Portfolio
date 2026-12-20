@@ -64,6 +64,37 @@ def _origins() -> tuple[str, ...]:
     return tuple(o.strip().rstrip("/") for o in raw.split(",") if o.strip())
 
 
+def _dedupe(items: tuple[str, ...]) -> tuple[str, ...]:
+    out: list[str] = []
+    for item in items:
+        if item not in out:
+            out.append(item)
+    return tuple(out)
+
+
+def _gemini_models() -> tuple[str, ...]:
+    """Ordered fallback chain for Gemini (primary free-tier Flash-Lite models)."""
+    chain = _csv("GEMINI_MODEL") + _csv("GEMINI_MODELS")
+    if not chain:
+        chain = (
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+        )
+    return _dedupe(chain)
+
+
+def _groq_models() -> tuple[str, ...]:
+    """Ordered fallback chain for Groq (primary fast provider)."""
+    chain = _csv("GROQ_MODEL") + _csv("GROQ_MODELS")
+    if not chain:
+        chain = (
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+        )
+    return _dedupe(chain)
+
+
 def _models() -> tuple[str, ...]:
     """Ordered fallback chain for OpenRouter.
 
@@ -73,16 +104,11 @@ def _models() -> tuple[str, ...]:
     chain = _csv("OPENROUTER_MODEL") + _csv("OPENROUTER_MODELS")
     if not chain:
         chain = (
-            "nvidia/nemotron-3-ultra-550b-a55b:free",
             "nvidia/nemotron-3.5-super-vl:free",
             "~recursive/flint-latest:free",
             "google/gemma-4-31b-it:free",
         )
-    out: list[str] = []
-    for model in chain:
-        if model not in out:
-            out.append(model)
-    return tuple(out)
+    return _dedupe(chain)
 
 
 def _database_url() -> str:
@@ -141,13 +167,17 @@ class Settings:
     openrouter_budget_ms: int
     openrouter_eval_timeout_ms: int
     openrouter_eval_budget_ms: int
+    gemini_key: str = ""
+    gemini_models: tuple[str, ...] = ()
+    groq_key: str = ""
+    groq_models: tuple[str, ...] = ()
 
-    chat_max_exchanges: int
-    chat_max_chars: int
-    chat_rate_per_min: int
-    chat_session_reuse_hours: int
+    chat_max_exchanges: int = 5
+    chat_max_chars: int = 800
+    chat_rate_per_min: int = 12
+    chat_session_reuse_hours: int = 6
 
-    owner_tz: str
+    owner_tz: str = "Asia/Kolkata"
 
     @property
     def is_prod(self) -> bool:
@@ -158,8 +188,20 @@ class Settings:
         return bool(self.telegram_token and self.telegram_owner_ids)
 
     @property
+    def gemini_on(self) -> bool:
+        return bool(self.gemini_key)
+
+    @property
+    def groq_on(self) -> bool:
+        return bool(self.groq_key)
+
+    @property
     def openrouter_on(self) -> bool:
         return bool(self.openrouter_key)
+
+    @property
+    def llm_on(self) -> bool:
+        return bool(self.gemini_key or self.groq_key or self.openrouter_key)
 
     @property
     def supabase_on(self) -> bool:
@@ -189,7 +231,11 @@ def get_settings() -> Settings:
         openrouter_budget_ms=_int("OPENROUTER_BUDGET_MS", 30000),
         openrouter_eval_timeout_ms=_int("OPENROUTER_EVAL_TIMEOUT_MS", 5000),
         openrouter_eval_budget_ms=_int("OPENROUTER_EVAL_BUDGET_MS", 9000),
-        chat_max_exchanges=_int("CHAT_MAX_EXCHANGES", 10),
+        gemini_key=_str("GEMINI_API_KEY"),
+        gemini_models=_gemini_models(),
+        groq_key=_str("GROQ_API_KEY"),
+        groq_models=_groq_models(),
+        chat_max_exchanges=_int("CHAT_MAX_EXCHANGES", 5),
         chat_max_chars=_int("CHAT_MAX_CHARS", 800),
         chat_rate_per_min=_int("CHAT_RATE_PER_MIN", 12),
         chat_session_reuse_hours=_int("CHAT_SESSION_REUSE_HOURS", 6),
@@ -229,8 +275,8 @@ def warnings() -> list[str]:
         out.append("TELEGRAM_BOT_TOKEN is empty — no notifications, no bot.")
     if not s.telegram_owner_ids:
         out.append("TELEGRAM_OWNER_ID is empty — every Telegram update is ignored.")
-    if not s.openrouter_key:
-        out.append("OPENROUTER_API_KEY is empty — deterministic resume answers only.")
+    if not s.llm_on:
+        out.append("No LLM API key (GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY) is set — deterministic resume answers only.")
     if not s.supabase_on:
         out.append("DATABASE_URL is not a Postgres URL — using SQLite at backend/orbit.db.")
     if not s.admin_api_key:

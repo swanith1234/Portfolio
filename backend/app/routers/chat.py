@@ -147,6 +147,15 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
             asked=asked,
         )
         if not found:
+            background.add_task(
+                forward_to_telegram,
+                session=session,
+                text=text,
+                source=source,
+                exchange=0,
+                over_limit=False,
+                turn_id=None,
+            )
             field = NAME if stage == "name" else ORGANIZATION
             return {
                 "ok": True,
@@ -167,6 +176,15 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
                 stage=next_stage,
             )
             or session
+        )
+        background.add_task(
+            forward_to_telegram,
+            session=session,
+            text=text,
+            source=source,
+            exchange=0,
+            over_limit=False,
+            turn_id=None,
         )
         if next_stage == "chat":
             message = (

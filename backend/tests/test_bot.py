@@ -20,6 +20,8 @@ os.environ.setdefault("VISIT_SECRET", "test-visit-secret")
 os.environ.setdefault("ADMIN_API_KEY", "test-admin-key")
 os.environ.setdefault("PUBLIC_URL", "https://swanith.example")
 os.environ.setdefault("OWNER_TZ", "Asia/Kolkata")
+os.environ.setdefault("GEMINI_API_KEY", "")
+os.environ.setdefault("GROQ_API_KEY", "")
 os.environ.setdefault("OPENROUTER_API_KEY", "")
 os.environ.setdefault("TELEGRAM_BOT_TOKEN", "")
 os.environ.setdefault("TELEGRAM_OWNER_ID", "")
@@ -394,7 +396,7 @@ def test_visitor_message_is_forwarded_to_telegram(tg, client):
     assert "Asha Rao" in text
     assert "Acme Corp" in text
     assert "Bigdoor" in text
-    assert "message 1 of 10" in text
+    assert "message 1 of 5" in text
 
     link = repo.lookup_link(OWNER, forwarded[-1]["message_id"])
     assert link is not None

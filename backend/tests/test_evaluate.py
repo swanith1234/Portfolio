@@ -110,7 +110,7 @@ def test_failed_chain_saves_nothing(chain):
 
 def test_without_a_configured_model_replies_pass_with_structural_hygiene(chain, monkeypatch):
     """Offline/dev mode: no key configured, chat must still work."""
-    settings = dataclasses.replace(evaluate.get_settings(), openrouter_key="")
+    settings = dataclasses.replace(evaluate.get_settings(), gemini_key="", groq_key="", openrouter_key="")
     monkeypatch.setattr(evaluate, "get_settings", lambda: settings)
     assert evaluate.extract_identity("  Asha   Rao  ") == {"name": "Asha Rao"}
     assert evaluate.extract_identity("acme corp", name="Asha") == {"organization": "acme corp"}

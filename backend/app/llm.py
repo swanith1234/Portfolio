@@ -17,6 +17,8 @@ from .knowledge import build_prompt, fallback_answer, retrieve, terms
 log = logging.getLogger("orbit.llm")
 
 ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
 # Anything shorter than this is a broken completion, not an answer.
 MIN_ANSWER_CHARS = 20
@@ -26,28 +28,61 @@ class ChainFailed(RuntimeError):
     """No model in the fallback chain produced a usable completion."""
 
 
+def _candidate_models(settings) -> list[str]:
+    models: list[str] = []
+    if settings.gemini_on:
+        models.extend(f"gemini:{m}" for m in settings.gemini_models)
+    if settings.groq_on:
+        models.extend(f"groq:{m}" for m in settings.groq_models)
+    if settings.openrouter_on:
+        models.extend(settings.openrouter_models)
+    return models
+
+
 def _call(model: str, messages: list[dict], timeout: float, max_tokens: int = 320) -> str:
     settings = get_settings()
+    if model.startswith("gemini:"):
+        endpoint = GEMINI_ENDPOINT
+        model_id = model[len("gemini:") :]
+        headers = {
+            "Authorization": f"Bearer {settings.gemini_key}",
+            "Content-Type": "application/json",
+        }
+        provider = "gemini"
+    elif model.startswith("groq:"):
+        endpoint = GROQ_ENDPOINT
+        model_id = model[len("groq:") :]
+        headers = {
+            "Authorization": f"Bearer {settings.groq_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "orbit-api/2.0",
+        }
+        provider = "groq"
+    else:
+        endpoint = ENDPOINT
+        model_id = model
+        headers = {
+            "Authorization": f"Bearer {settings.openrouter_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": settings.public_url,
+            # Header values must be ASCII. An em dash here made httpx
+            # raise, so every answer silently fell back to the KB.
+            "X-Title": "Swanith Portfolio",
+        }
+        provider = "openrouter"
     with httpx.Client(timeout=timeout) as client:
         response = client.post(
-            ENDPOINT,
-            headers={
-                "Authorization": f"Bearer {settings.openrouter_key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": settings.public_url,
-                # Header values must be ASCII. An em dash here made httpx
-                # raise, so every answer silently fell back to the KB.
-                "X-Title": "Swanith Portfolio",
-            },
+            endpoint,
+            headers=headers,
             json={
-                "model": model,
+                "model": model_id,
                 "messages": messages,
                 "temperature": 0.3,
                 "max_tokens": max_tokens,
             },
         )
     if response.status_code != 200:
-        raise RuntimeError(f"openrouter {response.status_code}: {response.text[:160]}")
+        raise RuntimeError(f"{provider} {response.status_code}: {response.text[:160]}")
     return (response.json()["choices"][0]["message"]["content"] or "").strip()
 
 
@@ -151,7 +186,7 @@ def run_chain(
     budget_ms = settings.openrouter_budget_ms if budget_ms is None else budget_ms
     deadline = time.monotonic() + budget_ms / 1000.0
     notes: list[str] = []
-    for model in settings.openrouter_models:
+    for model in _candidate_models(settings):
         remaining = deadline - time.monotonic()
         if remaining < 2:
             notes.append("budget exhausted")
@@ -181,7 +216,7 @@ def run_chain(
 def answer(question: str, history: list[dict] | None = None) -> tuple[str, str]:
     """Return (text, source) where source is 'llm' or 'kb'."""
     settings = get_settings()
-    if not settings.openrouter_on:
+    if not settings.llm_on:
         return fallback_answer(question), "kb"
 
     messages = build_messages(question, history)

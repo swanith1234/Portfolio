@@ -3669,6 +3669,7 @@ try {
 
     function needTyping() {
       if (!state.session) return false;
+      if (state.busy) return true;
       return pendingTurns().some(function (m) { return m.ai; }) && state.session.aiEnabled;
     }
 

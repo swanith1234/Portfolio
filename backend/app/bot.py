@@ -179,6 +179,53 @@ def cmd_link(chat_id: int, args: list[str]) -> None:
 # ---------------------------------------------------------------- replies
 
 
+def _reply_target_key(chat_id: int) -> str:
+    return f"reply_target:{chat_id}"
+
+
+def _set_reply_target(chat_id: int, session_id: str, turn_id: int) -> None:
+    repo.set_setting(_reply_target_key(chat_id), f"{session_id}:{turn_id}")
+
+
+def _get_reply_target(chat_id: int) -> tuple[str, int] | None:
+    raw = repo.get_setting(_reply_target_key(chat_id)) or ""
+    if ":" not in raw:
+        return None
+    session_id, turn_raw = raw.rsplit(":", 1)
+    if not session_id or not turn_raw.isdigit():
+        return None
+    return session_id, int(turn_raw)
+
+
+def _clear_reply_target(chat_id: int, session_id: str | None = None) -> None:
+    if session_id is not None:
+        current = _get_reply_target(chat_id)
+        if not current or current[0] != session_id:
+            return
+    repo.delete_setting(_reply_target_key(chat_id))
+
+
+def _deliver_to_active_target(chat_id: int, text: str) -> bool:
+    target = _get_reply_target(chat_id)
+    if not target:
+        return False
+    session_id, turn_id = target
+    session = repo.get_session(session_id)
+    if not session:
+        _clear_reply_target(chat_id)
+        return False
+    # Claim the pending turn slot if still unanswered; otherwise append a
+    # synthetic follow-up turn so the owner's message always reaches the visitor.
+    if owner_answer(session_id, turn_id, text):
+        _send(chat_id, "✓ Sent to the visitor.")
+        return True
+    follow_turn = repo.add_turn(session_id, "", 0)
+    if owner_answer(session_id, follow_turn["id"], text):
+        _send(chat_id, "✓ Sent to the visitor.")
+        return True
+    return False
+
+
 def _route_reply(chat_id: int, reply_to: int, text: str) -> bool:
     link = repo.lookup_link(chat_id, reply_to)
     if not link or not link.get("session_id") or not link.get("turn_id"):
@@ -216,6 +263,8 @@ def handle_message(message: dict) -> None:
         return
 
     if not text.startswith("/"):
+        if _deliver_to_active_target(chat_id, text):
+            return
         _send(chat_id, "Use /help, or reply to a forwarded visitor message to answer it.")
         return
 
@@ -305,13 +354,25 @@ def handle_callback(callback: dict) -> None:
             return
         if action == "hold":
             repo.update_session(session_id, ai_enabled=False)
-            telegram.answer_callback(callback_id, "You're answering this one")
+            _set_reply_target(chat_id, session_id, int(turn_id))
+            telegram.answer_callback(callback_id, "LLM stopped — type your reply")
             telegram.edit_message(
                 chat_id,
                 message_id,
-                (message.get("text") or "") + "\n\n<i>✍️ You took this one — the AI is muted.</i>",
+                analytics.esc(message.get("text") or "")
+                + "\n\n<i>✍️ You took this one — the AI is muted. Type your reply below.</i>",
+                {
+                    "inline_keyboard": [
+                        [{"text": "Let AI answer", "callback_data": f"t:ai:{turn_id}"}]
+                    ]
+                },
+            )
+            _send(
+                chat_id,
+                "✍️ LLM stopped for this visitor. Type your message right here and I'll send it straight to them.",
             )
         elif action == "ai":
+            _clear_reply_target(chat_id, session_id)
             repo.update_session(session_id, ai_enabled=True)
             telegram.answer_callback(callback_id, "AI is answering")
             turn = repo.get_turn(int(turn_id))

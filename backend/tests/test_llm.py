@@ -24,6 +24,8 @@ def chain(monkeypatch):
     def install(models: tuple[str, ...], answers: dict[str, object]) -> list[str]:
         settings = dataclasses.replace(
             base,
+            gemini_key="",
+            groq_key="",
             openrouter_key="test-key",
             openrouter_models=models,
             openrouter_timeout_ms=5000,
@@ -91,7 +93,7 @@ def test_every_model_failing_uses_the_knowledge_base(chain):
 
 def test_no_api_key_never_touches_the_network(chain, monkeypatch):
     log = chain(("a",), {"a": "should not be called"})
-    off = dataclasses.replace(get_settings(), openrouter_key="", openrouter_models=("a",))
+    off = dataclasses.replace(get_settings(), gemini_key="", groq_key="", openrouter_key="", openrouter_models=("a",))
     monkeypatch.setattr(llm, "get_settings", lambda: off)
     text, source = llm.answer("What did he build at CricClubs?", [])
     assert source == "kb"
