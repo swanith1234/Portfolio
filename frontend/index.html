@@ -1257,13 +1257,39 @@ main{ position:relative; z-index:5; }
 }
 @media (max-width: 640px){
   :root{ --nav-h:64px; }
+  main{ overflow-x:clip; }
+  .wrap{ padding-inline:16px; }
+  .nav-cta{ padding:9px 13px; font-size:9px; letter-spacing:.12em; }
   .ach-grid{ grid-template-columns:1fr; }
-  .skill-grid{ grid-template-columns:1fr; }
-  .pip{ width:calc(100vw - 28px); left:14px; bottom:14px; padding:12px 14px 12px 12px; }
+  .skill-grid{ grid-template-columns:1fr; gap:12px; }
+  .skill{ padding:18px 18px; }
+  .hero{ min-height:100svh; padding-bottom:110px; }
+  .hero-actions{ gap:10px; }
+  .hero-actions .btn{ min-height:44px; padding:11px 18px; }
+  .hero-stats{ gap:20px 16px; padding-top:18px; }
+  .pip{
+    width:calc(100vw - 24px);
+    left:12px; bottom:70px;
+    padding:12px 14px 12px 12px;
+  }
+  .pip.is-min{
+    width:auto;
+    max-width:calc(100vw - 156px);
+    bottom:12px;
+    min-height:48px;
+    padding:8px 12px 8px 8px;
+  }
+  .pip.is-min .pip-name{
+    font-size:8.5px; letter-spacing:.16em;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .pip-chips{ margin-left:0; flex-wrap:wrap; }
   .pip-text{ font-size:12.4px; }
-  .hero{ min-height:100svh; padding-bottom:16vh; }
   .xp-when{ margin-left:0; }
   .edu-cg{ margin-left:0; }
+  .contact-card{ padding:24px 20px; }
+  .contact-mail{ font-size:clamp(16px,4.8vw,24px); overflow-wrap:anywhere; }
+  .section{ padding-block:clamp(54px, 9vh, 80px); }
   .section::before{
     background:radial-gradient(80% 60% at 50% 40%, rgba(5,6,11,.88), rgba(5,6,11,.5) 60%, transparent 85%);
   }
@@ -1572,11 +1598,13 @@ body.is-locked .oc{ opacity:0; pointer-events:none; }
     </p>
     <p class="pip-text" id="pipText"></p>
     <div class="pip-actions">
+      <!-- Audio pitch temporarily disabled (logic kept in Voice module below)
       <button class="pip-btn" id="pipVoice" type="button" aria-pressed="false">
         <svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5z"/><path d="m16 9 5 6M21 9l-5 6"/></svg>
         <svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
         <span id="pipVoiceLabel">Hear the pitch</span>
       </button>
+      -->
       <div class="pip-chips">
         <button type="button" data-goto="projects">The builds</button>
         <button type="button" data-goto="skills">The stack</button>
@@ -1612,11 +1640,13 @@ body.is-locked .oc{ opacity:0; pointer-events:none; }
       </p>
 
       <div class="hero-actions reveal" style="--d:240ms">
+        <!-- Audio pitch temporarily disabled
         <button class="btn btn-primary" id="startPitch" type="button">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
           Hear the pitch
         </button>
-        <a class="btn btn-ghost" href="#projects">See the builds</a>
+        -->
+        <a class="btn btn-primary" href="#projects">See the builds</a>
         <a class="btn btn-ghost" href="/resume.pdf" download data-track="resume_download">
           Résumé <span aria-hidden="true">↓</span>
         </a>
@@ -1647,7 +1677,7 @@ body.is-locked .oc{ opacity:0; pointer-events:none; }
         <div class="stat"><b>4</b><span>AI systems<br>shipped</span></div>
       </div>
 
-      <div class="skill-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="skill-grid">
         <div class="skill reveal" style="--d:160ms">
           <p class="skill-h"><i></i>Perception</p>
           <p class="lede" style="margin:0;font-size:13.4px">
@@ -2421,10 +2451,12 @@ body.is-locked .oc{ opacity:0; pointer-events:none; }
     const line = LINES[clamp(index, 0, LINES.length - 1)];
     typeLine(line);
     scheduleMin(6200);
+    /* Audio pitch trigger temporarily disabled (Voice logic preserved above).
     if (Voice.supported && Voice.enabled) {
       if (speakTimer) clearTimeout(speakTimer);
       speakTimer = setTimeout(() => Voice.speak(line), 420);
     }
+    */
   }
 
   /* Zefi narrates for a moment, then tucks itself into a slim pill so it
@@ -2458,7 +2490,7 @@ body.is-locked .oc{ opacity:0; pointer-events:none; }
     scheduleMin(7000);
   });
 
-  /* voice controls */
+  /* voice controls — triggering temporarily disabled (Voice module preserved above)
   const voiceBtn = $('#pipVoice');
   if (!Voice.supported) {
     voiceBtn.disabled = true;
@@ -2488,6 +2520,7 @@ body.is-locked .oc{ opacity:0; pointer-events:none; }
       if (el) el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
     });
   }
+  */
 
   $$('.pip-chips button').forEach((b) => {
     b.addEventListener('click', () => {
