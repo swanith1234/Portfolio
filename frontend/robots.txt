@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /visit/
+
+Sitemap: https://swanith.cv/sitemap.xml
