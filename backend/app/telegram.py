@@ -140,6 +140,9 @@ def set_commands() -> None:
         "setMyCommands",
         {
             "commands": [
+                {"command": "stats", "description": "Analytics summary with filters"},
+                {"command": "downloads", "description": "Who downloaded the resume"},
+                {"command": "visitors", "description": "Recent visitors and actions"},
                 {"command": "sources", "description": "Every campaign link"},
                 {"command": "addsource", "description": "Create a tracking link: /addsource slug Label"},
                 {"command": "link", "description": "Get a campaign link again"},

@@ -111,6 +111,52 @@ app_settings = Table(
     Column("value", Text),
 )
 
+# One row per unique visitor_id (browser device). Stores only lightweight
+# device/geo metadata plus identity once introduced in chat, and roll-up counts
+# for the two tracked actions: chatting and downloading the resume.
+visitors = Table(
+    "visitors",
+    metadata,
+    Column("visitor_id", Text, primary_key=True),
+    Column("first_source_id", BigInt, ForeignKey("sources.id", ondelete="SET NULL")),
+    Column("name", Text),
+    Column("organization", Text),
+    Column("device_type", Text),  # mobile | tablet | desktop | unknown
+    Column("os", Text),
+    Column("browser", Text),
+    Column("city", Text),
+    Column("country", Text),
+    Column("ip_hash", Text),
+    Column("chat_started_at", DateTime(timezone=True)),
+    Column("resume_downloaded_at", DateTime(timezone=True)),
+    Column("chat_messages", Integer, nullable=False, default=0),
+    Column("resume_downloads", Integer, nullable=False, default=0),
+    Column("first_seen_at", DateTime(timezone=True), nullable=False),
+    Column("last_seen_at", DateTime(timezone=True), nullable=False),
+)
+
+# Append-only log of main actions only: chat_start, chat_message, resume_download.
+visitor_events = Table(
+    "visitor_events",
+    metadata,
+    Column("id", BigPK, primary_key=True, autoincrement=True),
+    Column("visitor_id", Text, ForeignKey("visitors.visitor_id", ondelete="CASCADE"), nullable=False),
+    Column("source_id", BigInt, ForeignKey("sources.id", ondelete="CASCADE"), nullable=False),
+    Column("session_id", Text, ForeignKey("chat_sessions.id", ondelete="SET NULL")),
+    Column("action", Text, nullable=False),  # chat_start | chat_message | resume_download
+    Column("detail", Text),
+    Column("device_type", Text),
+    Column("os", Text),
+    Column("browser", Text),
+    Column("city", Text),
+    Column("country", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
 Index("ix_chat_sessions_visitor", chat_sessions.c.visitor_id, chat_sessions.c.source_id, chat_sessions.c.updated_at)
 Index("ix_chat_turns_session", chat_turns.c.session_id, chat_turns.c.id)
 Index("ix_chat_replies_session", chat_replies.c.session_id, chat_replies.c.id)
+Index("ix_visitors_last_seen", visitors.c.last_seen_at)
+Index("ix_visitor_events_action_time", visitor_events.c.action, visitor_events.c.created_at)
+Index("ix_visitor_events_visitor", visitor_events.c.visitor_id, visitor_events.c.created_at)
+Index("ix_visitor_events_source", visitor_events.c.source_id, visitor_events.c.created_at)

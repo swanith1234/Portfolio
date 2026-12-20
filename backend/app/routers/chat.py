@@ -18,9 +18,10 @@ from pydantic import BaseModel, Field
 
 from .. import repo
 from ..config import get_settings
+from ..device import parse_ua
 from ..evaluate import NAME, ORGANIZATION, extract_identity
 from ..responder import ai_answer, ai_globally_on, forward_to_telegram, session_payload
-from ..security import RateLimiter, client_ip, hash_ip
+from ..security import RateLimiter, client_ip, geo_from_headers, hash_ip
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -108,6 +109,15 @@ def start(body: StartIn, request: Request) -> dict:
     fresh = session is None
     if fresh:
         session = repo.create_session(visitor_id=body.visitorId, source_id=source["id"])
+        repo.record_action(
+            visitor_id=body.visitorId,
+            source_id=source["id"],
+            action="chat_start",
+            session_id=session["id"],
+            device=parse_ua(request.headers.get("user-agent")),
+            geo=geo_from_headers(dict(request.headers)),
+            ip_hash=ip_hash,
+        )
 
     return {
         "ok": True,
@@ -119,7 +129,7 @@ def start(body: StartIn, request: Request) -> dict:
 
 
 @router.post("/send")
-def send(body: SendIn, background: BackgroundTasks) -> dict:
+def send(body: SendIn, request: Request, background: BackgroundTasks) -> dict:
     session = repo.get_session(body.sessionId)
     if not session:
         raise HTTPException(status_code=404, detail="unknown_session")
@@ -133,6 +143,9 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
 
     source = _source_for(session)
     stage = session["stage"]
+    dev = parse_ua(request.headers.get("user-agent"))
+    geo = geo_from_headers(dict(request.headers))
+    ip_hash = hash_ip(client_ip(request))
 
     if stage in {"name", "org"}:
         # Evaluate the reply against the full onboarding state: the model
@@ -155,6 +168,7 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
                 exchange=0,
                 over_limit=False,
                 turn_id=None,
+                device=dev,
             )
             field = NAME if stage == "name" else ORGANIZATION
             return {
@@ -177,6 +191,15 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
             )
             or session
         )
+        repo.upsert_visitor(
+            visitor_id=session["visitor_id"],
+            source_id=source["id"],
+            name=name,
+            organization=organization,
+            device=dev,
+            geo=geo,
+            ip_hash=ip_hash,
+        )
         background.add_task(
             forward_to_telegram,
             session=session,
@@ -185,6 +208,7 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
             exchange=0,
             over_limit=False,
             turn_id=None,
+            device=dev,
         )
         if next_stage == "chat":
             message = (
@@ -213,6 +237,18 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
     count = repo.bump_exchange(session["id"])
     over_limit = count > _settings.chat_max_exchanges
     turn = repo.add_turn(session["id"], text, count)
+    repo.record_action(
+        visitor_id=session["visitor_id"],
+        source_id=source["id"],
+        action="chat_message",
+        session_id=session["id"],
+        name=session.get("name"),
+        organization=session.get("organization"),
+        detail=text[:120],
+        device=dev,
+        geo=geo,
+        ip_hash=ip_hash,
+    )
 
     background.add_task(
         forward_to_telegram,
@@ -222,6 +258,7 @@ def send(body: SendIn, background: BackgroundTasks) -> dict:
         exchange=count,
         over_limit=over_limit,
         turn_id=turn["id"],
+        device=dev,
     )
 
     messages: list[dict] = []

@@ -46,6 +46,7 @@ def forward_to_telegram(
     exchange: int,
     over_limit: bool,
     turn_id: int | None = None,
+    device: dict | None = None,
 ) -> None:
     """Every visitor message reaches Telegram, with or without an AI answer."""
     settings = get_settings()
@@ -59,6 +60,7 @@ def forward_to_telegram(
         exchange=exchange,
         cap=settings.chat_max_exchanges,
         over_limit=over_limit,
+        device=device,
     )
 
     keyboard = None

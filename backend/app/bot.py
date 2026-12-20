@@ -43,24 +43,218 @@ def cmd_start(chat_id: int) -> None:
                 "",
                 "This chat is the console. Nothing else to log into.",
                 "",
+                "· /stats — summary, devices, sources &amp; filters",
+                "· /downloads — who downloaded the resume",
+                "· /visitors — people who chatted or downloaded",
                 "· /sources — every campaign link",
                 "· /addsource &lt;slug&gt; [Label] — new link in one line",
                 "· /mute &lt;slug&gt; — silence resume-download notifications",
                 "· /ai on|off — automatic answers",
                 "",
-                "<i>Every visitor message is forwarded here — reply to one to answer it yourself. "
+                "<i>Every visitor message is forwarded here — tap \"I'll answer\" to stop the AI and reply directly. "
                 "You also get a notification whenever someone downloads the resume.</i>",
             ]
         ),
         {
             "inline_keyboard": [
                 [
+                    {"text": "Stats", "callback_data": "menu:stats"},
+                    {"text": "Downloads", "callback_data": "menu:downloads"},
+                ],
+                [
                     {"text": "Sources", "callback_data": "menu:sources"},
                     {"text": "Help", "callback_data": "menu:help"},
-                ]
+                ],
             ]
         },
     )
+
+
+def _parse_filter_args(args: list[str]) -> tuple[int, str, str, str | None]:
+    """Parse flexible Telegram args into (days, device, action, source_slug).
+
+    days=0 means all time; 1=24h; 7=7d; 30=30d.
+    """
+    days = 7
+    device = "all"
+    action = "all"
+    source: str | None = None
+    for raw in args:
+        tok = raw.strip().lower()
+        if not tok:
+            continue
+        if tok in {"today", "24h", "1d", "1"}:
+            days = 1
+        elif tok in {"7d", "week", "7"}:
+            days = 7
+        elif tok in {"30d", "month", "30"}:
+            days = 30
+        elif tok in {"all", "alltime", "ever"}:
+            days = 0
+        elif tok in {"mobile", "desktop", "tablet"}:
+            device = tok
+        elif tok in {"resume", "resumes", "download", "downloads"}:
+            action = "resume"
+        elif tok in {"chat", "chatted", "messages"}:
+            action = "chat"
+        elif tok.startswith("source:") or tok.startswith("src:"):
+            val = tok.split(":", 1)[1].strip()
+            if val:
+                source = repo.slugify(val)
+    return days, device, action, source
+
+
+def _days_arg(days: int) -> int | None:
+    return None if days <= 0 else days
+
+
+def _dev_arg(device: str) -> str | None:
+    return None if device == "all" else device
+
+
+def _stats_view(days: int = 7, device: str = "all", action: str = "all", source: str | None = None) -> tuple[str, dict]:
+    summary = repo.analytics_summary(
+        days=_days_arg(days),
+        source_slug=source,
+        device_type=_dev_arg(device),
+        action=action,
+    )
+    text = analytics.render_stats(
+        summary,
+        days=_days_arg(days),
+        source=source,
+        device=_dev_arg(device),
+        action=action,
+    )
+    range_row = [
+        {
+            "text": f"{'• ' if days == d else ''}{lbl}",
+            "callback_data": f"a:st:{d}:{device}:{action}",
+        }
+        for lbl, d in (("24h", 1), ("7d", 7), ("30d", 30), ("All", 0))
+    ]
+    dev_row = [
+        {
+            "text": f"{'• ' if device == d else ''}{lbl}",
+            "callback_data": f"a:st:{days}:{d}:{action}",
+        }
+        for lbl, d in (("All dev", "all"), ("Mobile", "mobile"), ("Desktop", "desktop"))
+    ]
+    nav_row = [
+        {"text": "📄 Downloads", "callback_data": f"a:dl:{days}:{device}:0"},
+        {"text": "👥 Visitors", "callback_data": f"a:vs:{days}:{device}:{action}:0"},
+    ]
+    return text, {"inline_keyboard": [range_row, dev_row, nav_row]}
+
+
+def _downloads_view(
+    days: int = 7,
+    device: str = "all",
+    page: int = 0,
+    source: str | None = None,
+    page_size: int = 6,
+) -> tuple[str, dict]:
+    rows, total = repo.recent_downloads(
+        limit=page_size,
+        page=page,
+        days=_days_arg(days),
+        source_slug=source,
+        device_type=_dev_arg(device),
+    )
+    text = analytics.render_downloads(
+        rows,
+        total,
+        page=page,
+        page_size=page_size,
+        days=_days_arg(days),
+        source=source,
+        device=_dev_arg(device),
+    )
+    kb_rows: list[list[dict]] = []
+    kb_rows.append(
+        [
+            {"text": f"{'• ' if days == d else ''}{lbl}", "callback_data": f"a:dl:{d}:{device}:0"}
+            for lbl, d in (("24h", 1), ("7d", 7), ("30d", 30), ("All", 0))
+        ]
+    )
+    kb_rows.append(
+        [
+            {"text": f"{'• ' if device == d else ''}{lbl}", "callback_data": f"a:dl:{days}:{d}:0"}
+            for lbl, d in (("All dev", "all"), ("Mobile", "mobile"), ("Desktop", "desktop"))
+        ]
+    )
+    nav: list[dict] = []
+    if page > 0:
+        nav.append({"text": "‹ Prev", "callback_data": f"a:dl:{days}:{device}:{page - 1}"})
+    nav.append({"text": "Stats", "callback_data": f"a:st:{days}:{device}:all"})
+    if (page + 1) * page_size < total:
+        nav.append({"text": "Next ›", "callback_data": f"a:dl:{days}:{device}:{page + 1}"})
+    kb_rows.append(nav)
+    return text, {"inline_keyboard": kb_rows}
+
+
+def _visitors_view(
+    days: int = 7,
+    device: str = "all",
+    action: str = "all",
+    page: int = 0,
+    source: str | None = None,
+    page_size: int = 6,
+) -> tuple[str, dict]:
+    rows, total = repo.recent_visitors(
+        limit=page_size,
+        page=page,
+        action=action,
+        days=_days_arg(days),
+        source_slug=source,
+        device_type=_dev_arg(device),
+    )
+    text = analytics.render_visitors(
+        rows,
+        total,
+        page=page,
+        page_size=page_size,
+        action=action,
+        days=_days_arg(days),
+        source=source,
+        device=_dev_arg(device),
+    )
+    kb_rows: list[list[dict]] = [
+        [
+            {"text": f"{'• ' if action == a else ''}{lbl}", "callback_data": f"a:vs:{days}:{device}:{a}:0"}
+            for lbl, a in (("All", "all"), ("Chatted", "chat"), ("Resume", "resume"))
+        ],
+        [
+            {"text": f"{'• ' if days == d else ''}{lbl}", "callback_data": f"a:vs:{d}:{device}:{action}:0"}
+            for lbl, d in (("24h", 1), ("7d", 7), ("30d", 30), ("All", 0))
+        ],
+    ]
+    nav: list[dict] = []
+    if page > 0:
+        nav.append({"text": "‹ Prev", "callback_data": f"a:vs:{days}:{device}:{action}:{page - 1}"})
+    nav.append({"text": "Stats", "callback_data": f"a:st:{days}:{device}:{action}"})
+    if (page + 1) * page_size < total:
+        nav.append({"text": "Next ›", "callback_data": f"a:vs:{days}:{device}:{action}:{page + 1}"})
+    kb_rows.append(nav)
+    return text, {"inline_keyboard": kb_rows}
+
+
+def cmd_stats(chat_id: int, args: list[str]) -> None:
+    days, device, action, source = _parse_filter_args(args)
+    text, kb = _stats_view(days=days, device=device, action=action, source=source)
+    _send(chat_id, text, kb)
+
+
+def cmd_downloads(chat_id: int, args: list[str]) -> None:
+    days, device, _action, source = _parse_filter_args(args)
+    text, kb = _downloads_view(days=days, device=device, page=0, source=source)
+    _send(chat_id, text, kb)
+
+
+def cmd_visitors(chat_id: int, args: list[str]) -> None:
+    days, device, action, source = _parse_filter_args(args)
+    text, kb = _visitors_view(days=days, device=device, action=action, page=0, source=source)
+    _send(chat_id, text, kb)
 
 
 def cmd_sources(chat_id: int, page: int = 0) -> None:
@@ -274,6 +468,12 @@ def handle_message(message: dict) -> None:
         cmd_start(chat_id)
     elif command == "help":
         _send(chat_id, analytics.render_help())
+    elif command in {"stats", "analytics"}:
+        cmd_stats(chat_id, args)
+    elif command in {"downloads", "resumes"}:
+        cmd_downloads(chat_id, args)
+    elif command == "visitors":
+        cmd_visitors(chat_id, args)
     elif command == "sources":
         cmd_sources(chat_id)
     elif command in {"addsource", "newsource"}:
@@ -318,8 +518,36 @@ def handle_callback(callback: dict) -> None:
         target = parts[1] if len(parts) > 1 else ""
         if target == "sources":
             cmd_sources(chat_id)
+        elif target == "stats":
+            cmd_stats(chat_id, [])
+        elif target == "downloads":
+            cmd_downloads(chat_id, [])
         elif target == "help":
             _send(chat_id, analytics.render_help())
+        return
+
+    if kind == "a":
+        telegram.answer_callback(callback_id, "")
+        sub = parts[1] if len(parts) > 1 else ""
+        if sub == "st":
+            days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 7
+            device = parts[3] if len(parts) > 3 else "all"
+            action = parts[4] if len(parts) > 4 else "all"
+            text, kb = _stats_view(days=days, device=device, action=action)
+            telegram.edit_message(chat_id, message_id, text, kb)
+        elif sub == "dl":
+            days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 7
+            device = parts[3] if len(parts) > 3 else "all"
+            page = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
+            text, kb = _downloads_view(days=days, device=device, page=page)
+            telegram.edit_message(chat_id, message_id, text, kb)
+        elif sub == "vs":
+            days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 7
+            device = parts[3] if len(parts) > 3 else "all"
+            action = parts[4] if len(parts) > 4 else "all"
+            page = int(parts[5]) if len(parts) > 5 and parts[5].isdigit() else 0
+            text, kb = _visitors_view(days=days, device=device, action=action, page=page)
+            telegram.edit_message(chat_id, message_id, text, kb)
         return
 
     if kind == "s":

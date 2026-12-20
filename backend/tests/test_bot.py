@@ -541,3 +541,74 @@ def test_webhook_delivers_updates_to_the_bot(tg, client):
     )
     # No webhook secret configured in this environment: the route must refuse.
     assert response.status_code in {200, 401}
+
+
+# ---------------------------------------------------------------- analytics
+
+
+def test_visitor_analytics_records_chat_and_downloads(tg, client):
+    slug = f"an-{uuid.uuid4().hex[:6]}"
+    repo.ensure_source(slug, "Analytics Source")
+    visitor = f"anv-{uuid.uuid4().hex[:14]}"
+    ua_mobile = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
+    headers = {"x-forwarded-for": random_ip(), "user-agent": ua_mobile}
+
+    started = client.post(
+        "/api/chat/start", json={"visitorId": visitor, "source": slug}, headers=headers
+    )
+    assert started.status_code == 200
+    sid = started.json()["session"]["id"]
+
+    client.post("/api/chat/send", json={"sessionId": sid, "text": "Priya"}, headers=headers)
+    client.post("/api/chat/send", json={"sessionId": sid, "text": "Infosys"}, headers=headers)
+    client.post(
+        "/api/chat/send", json={"sessionId": sid, "text": "Tell me about his projects"}, headers=headers
+    )
+
+    # Even when source is muted, resume downloads must still be logged in analytics.
+    repo.set_source_muted(slug, True)
+    dl = client.post(
+        "/api/resume/download",
+        json={"source": slug, "visitorId": visitor, "sessionId": sid},
+        headers=headers,
+    )
+    assert dl.status_code == 200
+    assert dl.json()["notified"] is False
+
+    tg.reset()
+    bot.handle_update({"message": message(f"/stats all source:{slug} mobile")})
+    stats_text = tg.last()["text"]
+    assert "Stats" in stats_text
+    assert "Resume downloads: <b>1</b>" in stats_text
+    assert "Chatted with Zefi: <b>1</b>" in stats_text
+    assert "Mobile" in stats_text
+
+    tg.reset()
+    bot.handle_update({"message": message(f"/downloads all source:{slug}")})
+    dl_text = tg.last()["text"]
+    assert "Priya" in dl_text
+    assert "Infosys" in dl_text
+    assert "Mobile · Android · Chrome" in dl_text
+
+    tg.reset()
+    bot.handle_update({"message": message(f"/visitors resume all source:{slug}")})
+    vis_text = tg.last()["text"]
+    assert "Priya" in vis_text
+    assert "📄 1" in vis_text
+    assert "💬 1" in vis_text
+
+    # Inline filter callback switches range cleanly.
+    msg_id = tg.last()["message_id"]
+    tg.reset()
+    bot.handle_update({"callback_query": callback("a:st:7:mobile:all", msg_id)})
+    assert "Stats" in tg.edited[-1]["text"]
+
+    # Admin endpoints require key and return matching analytics.
+    assert client.get("/api/analytics/summary").status_code == 401
+    admin_hdr = {"x-admin-key": os.environ["ADMIN_API_KEY"]}
+    res = client.get(f"/api/analytics/summary?source={slug}&device=mobile", headers=admin_hdr)
+    assert res.status_code == 200
+    summary = res.json()["summary"]
+    assert summary["resumeDownloads"] == 1
+    assert summary["chatters"] == 1
+    assert summary["bothCount"] == 1

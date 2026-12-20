@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from .config import get_settings
+from .device import device_label
 
 
 def esc(value) -> str:
@@ -67,27 +68,34 @@ def render_chat_forward(
     exchange: int,
     cap: int,
     over_limit: bool,
+    device: dict | None = None,
 ) -> str:
     who = session.get("name") or "Unknown"
     org = session.get("organization") or "—"
+    dev = device_label(device)
     if exchange <= 0:
         state = "<i>identity</i>"
     elif over_limit:
         state = "<i>over the AI limit — forwarded, not answered</i>"
     else:
         state = f"<i>message {exchange} of {cap}</i>"
-    return "\n".join(
+    lines = [
+        f"<b>Visitor message</b> · {esc(source.get('label') or source.get('slug'))}",
+        # Field labels on purpose: without them the name/organisation line
+        # reads like a chat sentence that repeats in every notification.
+        f"name <b>{esc(who)}</b> · org {esc(org)}",
+        state,
+    ]
+    if dev:
+        lines.append(f"device <i>{esc(dev)}</i>")
+    lines.extend(
         [
-            f"<b>Visitor message</b> · {esc(source.get('label') or source.get('slug'))}",
-            # Field labels on purpose: without them the name/organisation line
-            # reads like a chat sentence that repeats in every notification.
-            f"name <b>{esc(who)}</b> · org {esc(org)}",
-            state,
             "",
             f"<blockquote>{esc(text)}</blockquote>",
             f"visitor <code>{esc(str(session.get('visitor_id'))[:12])}</code>",
         ]
     )
+    return "\n".join(lines)
 
 
 def render_resume_download(
@@ -96,8 +104,10 @@ def render_resume_download(
     session: dict | None,
     visitor_id: str | None,
     geo: dict | None,
+    device: dict | None = None,
 ) -> str:
     place = ", ".join(x for x in [(geo or {}).get("city"), (geo or {}).get("country")] if x)
+    dev = device_label(device)
     stamp = fmt_ts(datetime.now(timezone.utc))
     lines = [
         f"<b>Resume downloaded</b> · {esc(source.get('label') or source.get('slug'))}",
@@ -105,6 +115,8 @@ def render_resume_download(
         "",
         f"{stamp}" + (f" · {esc(place)}" if place else ""),
     ]
+    if dev:
+        lines.append(f"device <i>{esc(dev)}</i>")
     if session and (session.get("name") or session.get("organization")):
         lines.append(
             f"name <b>{esc(session.get('name') or '—')}</b> · org {esc(session.get('organization') or '—')}"
@@ -114,11 +126,156 @@ def render_resume_download(
     return "\n".join(lines)
 
 
+def _range_label(days: int | None) -> str:
+    if days == 1:
+        return "Last 24h"
+    if days == 7:
+        return "Last 7d"
+    if days == 30:
+        return "Last 30d"
+    return "All time"
+
+
+def _filter_badge(*, days: int | None = None, source: str | None = None, device: str | None = None, action: str | None = None) -> str:
+    parts = [_range_label(days)]
+    if action and action != "all":
+        parts.append("Resume" if action == "resume" else "Chatted")
+    if device and device in {"mobile", "desktop", "tablet"}:
+        parts.append(device.capitalize())
+    if source:
+        parts.append(f"src:{source}")
+    return " · ".join(parts)
+
+
+def render_stats(
+    summary: dict,
+    *,
+    days: int | None = None,
+    source: str | None = None,
+    device: str | None = None,
+    action: str | None = None,
+) -> str:
+    badge = _filter_badge(days=days, source=source, device=device, action=action)
+    lines = [
+        f"<b>Stats</b> · {esc(badge)}",
+        "",
+        f"· Active visitors: <b>{summary['uniqueVisitors']}</b>",
+        f"· Resume downloads: <b>{summary['resumeDownloads']}</b> ({summary['resumeDownloaders']} unique)",
+        f"· Chatted with Zefi: <b>{summary['chatters']}</b> ({summary['chatMessages']} msgs)",
+        f"· Both chat + resume: <b>{summary['bothCount']}</b>",
+    ]
+    if summary.get("bySource"):
+        lines.append("")
+        lines.append("<b>By source</b>")
+        for row in summary["bySource"]:
+            extra = f" · 📄 {row['resumes']}" if row.get("resumes") else ""
+            lines.append(f"· {esc(row['label'])}: <b>{row['visitors']}</b>{extra}")
+    if summary.get("byDevice"):
+        lines.append("")
+        lines.append(
+            "<b>Devices:</b> "
+            + " · ".join(f"{esc(r['label'])} ({r['count']})" for r in summary["byDevice"])
+        )
+    if summary.get("byOs"):
+        lines.append(
+            "<b>OS:</b> "
+            + " · ".join(f"{esc(r['label'])} ({r['count']})" for r in summary["byOs"])
+        )
+    if summary.get("byBrowser"):
+        lines.append(
+            "<b>Browsers:</b> "
+            + " · ".join(f"{esc(r['label'])} ({r['count']})" for r in summary["byBrowser"])
+        )
+    if summary.get("byLocation"):
+        lines.append(
+            "<b>Locations:</b> "
+            + " · ".join(f"{esc(r['label'])} ({r['count']})" for r in summary["byLocation"])
+        )
+    if not summary["uniqueVisitors"]:
+        lines.append("")
+        lines.append("<i>No matching actions recorded yet.</i>")
+    return "\n".join(lines)
+
+
+def render_visitors(
+    rows: list[dict],
+    total: int,
+    *,
+    page: int = 0,
+    page_size: int = 6,
+    action: str = "all",
+    days: int | None = None,
+    source: str | None = None,
+    device: str | None = None,
+) -> str:
+    badge = _filter_badge(days=days, source=source, device=device, action=action)
+    lines = [f"<b>Visitors</b> · {total} total", f"<i>{esc(badge)}</i>", ""]
+    if not rows:
+        lines.append("<i>No matching visitors yet.</i>")
+    for row in rows:
+        who = row.get("name") or "Anonymous"
+        org = f" · {row['organization']}" if row.get("organization") else ""
+        dev = device_label(row) or "Unknown device"
+        place = ", ".join(x for x in [row.get("city"), row.get("country")] if x)
+        actions: list[str] = []
+        if row.get("resumeDownloads"):
+            actions.append(f"📄 {row['resumeDownloads']}")
+        if row.get("chatMessages") or row.get("chatStarted"):
+            actions.append(f"💬 {row.get('chatMessages', 0)}")
+        action_str = " · ".join(actions) if actions else "—"
+        lines.append(
+            f"<b>{esc(who)}</b>{esc(org)}  [{action_str}]\n"
+            f"   {esc(dev)}" + (f" · {esc(place)}" if place else "") + "\n"
+            f"   <i>{esc(row.get('source') or 'direct')} · {fmt_ts(row.get('lastAt'))}</i>"
+        )
+    if total > page_size:
+        pages = (total + page_size - 1) // page_size
+        lines.append("")
+        lines.append(f"<i>Page {page + 1} of {pages}</i>")
+    return "\n".join(lines)
+
+
+def render_downloads(
+    rows: list[dict],
+    total: int,
+    *,
+    page: int = 0,
+    page_size: int = 6,
+    days: int | None = None,
+    source: str | None = None,
+    device: str | None = None,
+) -> str:
+    badge = _filter_badge(days=days, source=source, device=device, action="resume")
+    lines = [f"<b>Resume downloads</b> · {total} total", f"<i>{esc(badge)}</i>", ""]
+    if not rows:
+        lines.append("<i>No resume downloads match this filter yet.</i>")
+    for row in rows:
+        who = row.get("name") or "Anonymous"
+        org = f" · {row['organization']}" if row.get("organization") else ""
+        dev = device_label(row) or "Unknown device"
+        place = ", ".join(x for x in [row.get("city"), row.get("country")] if x)
+        vid = str(row.get("visitorId") or "")[:8]
+        repeat = f" (×{row['totalDownloads']} total)" if row.get("totalDownloads", 1) > 1 else ""
+        lines.append(
+            f"📄 <b>{esc(who)}</b>{esc(org)}{repeat}\n"
+            f"   {esc(dev)}" + (f" · {esc(place)}" if place else "") + "\n"
+            f"   <i>{esc(row.get('source') or 'direct')} · {fmt_ts(row.get('at'))} · id <code>{esc(vid)}</code></i>"
+        )
+    if total > page_size:
+        pages = (total + page_size - 1) // page_size
+        lines.append("")
+        lines.append(f"<i>Page {page + 1} of {pages}</i>")
+    return "\n".join(lines)
+
+
 def render_help() -> str:
     return "\n".join(
         [
             "<b>Zefi control panel</b>",
             "",
+            "/stats [today|7d|30d|all] [mobile|desktop] [source:slug] — summary &amp; breakdowns",
+            "/downloads [today|7d|30d|all] [mobile|desktop] [source:slug] — who downloaded the resume",
+            "/visitors [all|chat|resume] [today|7d|30d|all] [mobile|desktop] — people &amp; actions",
             "/sources — every campaign link",
             "/addsource &lt;slug&gt; [Label] — create a link instantly",
             "/link &lt;slug&gt; — get the URL again with a copy button",
@@ -127,7 +284,7 @@ def render_help() -> str:
             "/block &lt;id&gt; · /unblock &lt;id&gt; — stop a visitor chatting",
             "/id — your Telegram id",
             "",
-            "<i>Every visitor message is forwarded here. Reply to one to answer it yourself. "
+            "<i>Every visitor message is forwarded here. Tap \"I'll answer\" to stop the AI and reply directly. "
             "You also get a notification whenever someone downloads the resume.</i>",
         ]
     )

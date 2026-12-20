@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from .. import analytics, repo, telegram
 from ..config import get_settings
+from ..device import parse_ua
 from ..security import RateLimiter, client_ip, geo_from_headers, hash_ip
 
 router = APIRouter(prefix="/api", tags=["resume"])
@@ -31,15 +32,16 @@ class DownloadIn(BaseModel):
 
 @router.post("/resume/download")
 def resume_download(body: DownloadIn, request: Request) -> dict:
-    if not _download_limiter.allow(f"resume:{hash_ip(client_ip(request))}"):
+    ip_hash = hash_ip(client_ip(request))
+    if not _download_limiter.allow(f"resume:{ip_hash}"):
         raise HTTPException(status_code=429, detail="rate_limited")
     if body.visitorId is not None and not VISITOR_ID.match(body.visitorId):
         raise HTTPException(status_code=400, detail="bad_visitor_id")
 
     source = repo.ensure_source((body.source or "direct")[:40])
     settings = get_settings()
-    if source["muted"] or not settings.telegram_on:
-        return {"ok": True, "notified": False}
+    dev = parse_ua(request.headers.get("user-agent"))
+    geo = geo_from_headers(dict(request.headers))
 
     session = None
     if body.sessionId:
@@ -47,11 +49,29 @@ def resume_download(body: DownloadIn, request: Request) -> dict:
         if candidate and (not body.visitorId or candidate["visitor_id"] == body.visitorId):
             session = candidate
 
+    # Always record analytics even if the source is muted or Telegram is off.
+    if body.visitorId:
+        repo.record_action(
+            visitor_id=body.visitorId,
+            source_id=source["id"],
+            action="resume_download",
+            session_id=session["id"] if session else None,
+            name=session.get("name") if session else None,
+            organization=session.get("organization") if session else None,
+            device=dev,
+            geo=geo,
+            ip_hash=ip_hash,
+        )
+
+    if source["muted"] or not settings.telegram_on:
+        return {"ok": True, "notified": False}
+
     text = analytics.render_resume_download(
         source=source,
         session=session,
         visitor_id=body.visitorId,
-        geo=geo_from_headers(dict(request.headers)),
+        geo=geo,
+        device=dev,
     )
     notified = False
     for owner in settings.telegram_owner_ids:

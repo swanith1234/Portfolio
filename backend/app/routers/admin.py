@@ -47,3 +47,59 @@ def mute_source(slug: str, body: MuteIn) -> dict:
     if not source:
         raise HTTPException(status_code=404, detail="unknown_source")
     return {"ok": True, "source": source}
+
+
+@router.get("/analytics/summary")
+def analytics_summary(
+    days: int | None = None,
+    source: str | None = None,
+    device: str | None = None,
+    action: str | None = None,
+) -> dict:
+    return {
+        "ok": True,
+        "summary": repo.analytics_summary(
+            days=days,
+            source_slug=source,
+            device_type=(device or "").lower() or None,
+            action=(action or "").lower() or None,
+        ),
+    }
+
+
+@router.get("/analytics/visitors")
+def analytics_visitors(
+    limit: int = 25,
+    page: int = 0,
+    action: str = "all",
+    days: int | None = None,
+    source: str | None = None,
+    device: str | None = None,
+) -> dict:
+    rows, total = repo.recent_visitors(
+        limit=max(1, min(limit, 100)),
+        page=max(0, page),
+        action=action.lower(),
+        days=days,
+        source_slug=source,
+        device_type=(device or "").lower() or None,
+    )
+    return {"ok": True, "total": total, "page": max(0, page), "rows": rows}
+
+
+@router.get("/analytics/downloads")
+def analytics_downloads(
+    limit: int = 25,
+    page: int = 0,
+    days: int | None = None,
+    source: str | None = None,
+    device: str | None = None,
+) -> dict:
+    rows, total = repo.recent_downloads(
+        limit=max(1, min(limit, 100)),
+        page=max(0, page),
+        days=days,
+        source_slug=source,
+        device_type=(device or "").lower() or None,
+    )
+    return {"ok": True, "total": total, "page": max(0, page), "rows": rows}

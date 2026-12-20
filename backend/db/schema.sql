@@ -75,10 +75,48 @@ create table if not exists app_settings (
   value  text
 );
 
+create table if not exists visitors (
+  visitor_id            text        primary key,
+  first_source_id       bigint      references sources(id) on delete set null,
+  name                  text,
+  organization          text,
+  device_type           text,
+  os                    text,
+  browser               text,
+  city                  text,
+  country               text,
+  ip_hash               text,
+  chat_started_at       timestamptz,
+  resume_downloaded_at  timestamptz,
+  chat_messages         integer     not null default 0,
+  resume_downloads      integer     not null default 0,
+  first_seen_at         timestamptz not null,
+  last_seen_at          timestamptz not null
+);
+
+create table if not exists visitor_events (
+  id           bigserial primary key,
+  visitor_id   text        not null references visitors(visitor_id) on delete cascade,
+  source_id    bigint      not null references sources(id) on delete cascade,
+  session_id   text        references chat_sessions(id) on delete set null,
+  action       text        not null,
+  detail       text,
+  device_type  text,
+  os           text,
+  browser      text,
+  city         text,
+  country      text,
+  created_at   timestamptz not null
+);
+
 -- indexes -----------------------------------------------------
-create index if not exists ix_chat_sessions_visitor on chat_sessions (visitor_id, source_id, updated_at);
-create index if not exists ix_chat_turns_session    on chat_turns (session_id, id);
-create index if not exists ix_chat_replies_session  on chat_replies (session_id, id);
+create index if not exists ix_chat_sessions_visitor      on chat_sessions (visitor_id, source_id, updated_at);
+create index if not exists ix_chat_turns_session         on chat_turns (session_id, id);
+create index if not exists ix_chat_replies_session       on chat_replies (session_id, id);
+create index if not exists ix_visitors_last_seen         on visitors (last_seen_at);
+create index if not exists ix_visitor_events_action_time on visitor_events (action, created_at);
+create index if not exists ix_visitor_events_visitor     on visitor_events (visitor_id, created_at);
+create index if not exists ix_visitor_events_source      on visitor_events (source_id, created_at);
 
 -- lock everything down ---------------------------------------
 alter table sources        enable row level security;
@@ -87,6 +125,8 @@ alter table chat_turns     enable row level security;
 alter table chat_replies   enable row level security;
 alter table telegram_links enable row level security;
 alter table app_settings   enable row level security;
+alter table visitors       enable row level security;
+alter table visitor_events enable row level security;
 
 -- retention (run occasionally, or schedule it) ---------------
 -- delete from chat_sessions where updated_at < now() - interval '180 days';
